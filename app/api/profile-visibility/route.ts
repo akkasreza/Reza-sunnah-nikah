@@ -1,3 +1,0 @@
-import {NextResponse} from 'next/server';import {z} from 'zod';import {createClient} from '@/lib/supabase/server';
-const schema=z.object({hidden:z.boolean()});
-export async function POST(req:Request){const s=await createClient();const {data:{user}}=await s.auth.getUser();if(!user)return NextResponse.json({error:'লগইন প্রয়োজন'},{status:401});const v=schema.safeParse(await req.json().catch(()=>null));if(!v.success)return NextResponse.json({error:'Invalid request'},{status:400});const {error}=await s.rpc('set_my_profile_visibility',{p_hidden:v.data.hidden});if(error)return NextResponse.json({error:error.message},{status:400});return NextResponse.json({ok:true});}
