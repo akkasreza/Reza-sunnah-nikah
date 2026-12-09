@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Hind Siliguri", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Playfair Display", "Hind Siliguri", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-royal: #174DAA;
+  --color-deep-navy: #123B78;
+  --color-dark-navy: #102B59;
+  --color-gold: #FFC928;
+  --color-gold-light: #FFD43B;
+  --color-canvas: #F4F6FA;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .text-balance {
+    text-wrap: balance;
+  }
+}
+
+.islamic-lattice-subtle {
+  background-image: radial-gradient(rgba(255, 201, 40, 0.14) 1px, transparent 1px),
+    radial-gradient(rgba(23, 77, 170, 0.08) 1px, transparent 1px);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+@layer components {
+  .field { @apply w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-800 outline-none focus:border-[#174DAA] focus:ring-2 focus:ring-blue-100; }
+  .primary { @apply inline-flex items-center justify-center rounded-xl bg-[#174DAA] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#123B78] disabled:cursor-not-allowed disabled:opacity-50; }
+  .record { @apply flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4; }
+  .action-blue { @apply inline-flex items-center gap-1.5 rounded-lg bg-[#174DAA] px-3 py-2 text-[11px] font-semibold text-white hover:bg-[#123B78] disabled:opacity-50; }
+  .action-green { @apply inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50; }
+  .action-red { @apply inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50; }
+}

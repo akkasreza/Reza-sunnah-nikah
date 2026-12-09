@@ -1,0 +1,394 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private user registration and account profile containing PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "mobile": { "type": "string", "maxLength": 25 },
+        "gender": { "type": "string", "enum": ["male", "female"] },
+        "accountType": { "type": "string", "enum": ["self", "guardian"] },
+        "privacyHideProfile": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "mobile", "gender", "accountType", "privacyHideProfile", "isActive", "createdAt", "updatedAt"]
+    },
+    "UserRole": {
+      "title": "UserRole",
+      "description": "RBAC staff and administrator role assignments.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "moderator", "finance_manager", "support_staff"] },
+        "assignedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "assignedBy", "updatedAt"]
+    },
+    "BiodataProfile": {
+      "title": "BiodataProfile",
+      "description": "Publicly searchable matrimonial biodata without sensitive contact PII.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "profileCode": { "type": "string", "maxLength": 24, "pattern": "^RSN-[0-9]{4,8}$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "gender": { "type": "string", "enum": ["male", "female"] },
+        "dateOfBirth": { "type": "string", "maxLength": 20 },
+        "age": { "type": "number" },
+        "height": { "type": "string", "maxLength": 30 },
+        "maritalStatus": { "type": "string", "enum": ["unmarried", "divorced_female", "divorced_male", "widow", "widower", "second_marriage", "polygamy_interested"] },
+        "category": { "type": "string", "enum": ["groom", "bride", "special"] },
+        "division": { "type": "string", "maxLength": 60 },
+        "district": { "type": "string", "maxLength": 60 },
+        "upazila": { "type": "string", "maxLength": 80 },
+        "permanentDistrict": { "type": "string", "maxLength": 60 },
+        "profession": { "type": "string", "maxLength": 100 },
+        "shortIntro": { "type": "string", "maxLength": 500 },
+        "education": { "type": "object" },
+        "religiousInfo": { "type": "object" },
+        "familyInfo": { "type": "object" },
+        "preferences": { "type": "object" },
+        "expectations": { "type": "object" },
+        "photoUrl": { "type": "string", "maxLength": 1000 },
+        "showPhotoPublicly": { "type": "boolean" },
+        "photoConsentAccepted": { "type": "boolean" },
+        "allowWhatsappContact": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "hidden"] },
+        "rejectionReason": { "type": "string", "maxLength": 400 },
+        "isVerified": { "type": "boolean" },
+        "viewsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "profileCode", "displayName", "gender", "dateOfBirth", "age", "height", "maritalStatus", "category", "division", "district", "profession", "shortIntro", "status", "isVerified", "viewsCount", "createdAt", "updatedAt"]
+    },
+    "BiodataPrivateDetails": {
+      "title": "BiodataPrivateDetails",
+      "description": "Isolated sensitive contact and verification details unlocked only by owner, admin, or paid unlock receipt.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullLegalName": { "type": "string", "maxLength": 120 },
+        "guardianName": { "type": "string", "maxLength": 120 },
+        "guardianRelation": { "type": "string", "maxLength": 60 },
+        "guardianPhone": { "type": "string", "maxLength": 25 },
+        "whatsappNumber": { "type": "string", "maxLength": 25 },
+        "allowDirectWhatsapp": { "type": "boolean" },
+        "currentFullAddress": { "type": "string", "maxLength": 300 },
+        "permanentFullAddress": { "type": "string", "maxLength": 300 },
+        "nidLastFour": { "type": "string", "maxLength": 10 },
+        "additionalNotes": { "type": "string", "maxLength": 600 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullLegalName", "guardianName", "guardianPhone", "allowDirectWhatsapp", "currentFullAddress", "permanentFullAddress", "updatedAt"]
+    },
+    "ProfileFavourite": {
+      "title": "ProfileFavourite",
+      "description": "User saved favourite biodata reference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "profileId": { "type": "string", "maxLength": 128 },
+        "profileCode": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "profileId", "profileCode", "createdAt"]
+    },
+    "ProfileUnlock": {
+      "title": "ProfileUnlock",
+      "description": "Verified record granting a user permanent access to unlocked profile contact details.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "profileId": { "type": "string", "maxLength": 128 },
+        "profileCode": { "type": "string", "maxLength": 24 },
+        "unlockLevel": { "type": "string", "enum": ["detailed", "complete", "pdf"] },
+        "creditsSpent": { "type": "number" },
+        "usedSubscription": { "type": "boolean" },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "profileId", "profileCode", "unlockLevel", "creditsSpent", "usedSubscription", "createdAt"]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "User credit wallet balance and totals.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "balance": { "type": "number" },
+        "totalRecharged": { "type": "number" },
+        "totalSpent": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "balance", "totalRecharged", "totalSpent", "updatedAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Immutable financial ledger record for every wallet credit or debit.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["recharge", "unlock_debit", "pdf_debit", "subscription_debit", "admin_credit", "admin_debit"] },
+        "amount": { "type": "number" },
+        "balanceBefore": { "type": "number" },
+        "balanceAfter": { "type": "number" },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "amount", "balanceBefore", "balanceAfter", "referenceId", "description", "createdAt"]
+    },
+    "RechargePackage": {
+      "title": "RechargePackage",
+      "description": "Admin-configurable wallet recharge packages.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 60 },
+        "nameBn": { "type": "string", "maxLength": 80 },
+        "priceBdt": { "type": "number" },
+        "credits": { "type": "number" },
+        "bonusCredits": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "number" }
+      },
+      "required": ["name", "nameBn", "priceBdt", "credits", "bonusCredits", "isActive", "sortOrder"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Manual or gateway payment submission awaiting verification.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "purpose": { "type": "string", "enum": ["wallet_recharge", "subscription"] },
+        "packageId": { "type": "string", "maxLength": 128 },
+        "packageName": { "type": "string", "maxLength": 80 },
+        "amountBdt": { "type": "number" },
+        "creditsAmount": { "type": "number" },
+        "method": { "type": "string", "enum": ["bkash", "nagad", "rocket", "gateway"] },
+        "senderNumber": { "type": "string", "maxLength": 30 },
+        "transactionId": { "type": "string", "maxLength": 64, "pattern": "^[A-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "purpose", "packageId", "packageName", "amountBdt", "creditsAmount", "method", "senderNumber", "transactionId", "status", "createdAt", "updatedAt"]
+    },
+    "PaymentTxRef": {
+      "title": "PaymentTxRef",
+      "description": "Uniqueness lock ensuring a payment transaction ID can never be reused.",
+      "type": "object",
+      "properties": {
+        "paymentId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["paymentId", "userId", "createdAt"]
+    },
+    "SubscriptionPlan": {
+      "title": "SubscriptionPlan",
+      "description": "Admin-configurable membership tier.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "enum": ["FREE", "SILVER", "GOLD", "PREMIUM", "VIP"] },
+        "nameBn": { "type": "string", "maxLength": 80 },
+        "priceBdt": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "unlockLimit": { "type": "number" },
+        "features": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "number" }
+      },
+      "required": ["code", "nameBn", "priceBdt", "durationDays", "unlockLimit", "features", "isActive", "sortOrder"]
+    },
+    "UserSubscription": {
+      "title": "UserSubscription",
+      "description": "Active or expired membership plan for a user, separate from wallet balance.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "planCode": { "type": "string", "enum": ["FREE", "SILVER", "GOLD", "PREMIUM", "VIP"] },
+        "planName": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["active", "expired", "cancelled"] },
+        "unlocksTotal": { "type": "number" },
+        "unlocksUsed": { "type": "number" },
+        "startsAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "paymentId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "planCode", "planName", "status", "unlocksTotal", "unlocksUsed", "startsAt", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "User dashboard notification entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "maxLength": 60 },
+        "title": { "type": "string", "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 500 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "title", "message", "isRead", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer support ticket or Alim consultation request.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["payment", "profile", "account", "alim_guidance", "complaint", "general"] },
+        "subject": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved", "closed"] },
+        "adminReply": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "userEmail", "category", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "ProfileReport": {
+      "title": "ProfileReport",
+      "description": "User report flagging a profile for moderation review.",
+      "type": "object",
+      "properties": {
+        "reporterUserId": { "type": "string", "maxLength": 128 },
+        "profileId": { "type": "string", "maxLength": 128 },
+        "profileCode": { "type": "string", "maxLength": 24 },
+        "reason": { "type": "string", "maxLength": 120 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["open", "reviewed", "dismissed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUserId", "profileId", "profileCode", "reason", "details", "status", "createdAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable log of privileged administrative actions.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "maxLength": 100 },
+        "targetCollection": { "type": "string", "maxLength": 80 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "actorRole", "action", "targetCollection", "targetId", "summary", "createdAt"]
+    },
+    "WebsiteSettings": {
+      "title": "WebsiteSettings",
+      "description": "Global platform pricing, WhatsApp config, payment account numbers, SEO, and district/category settings.",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string", "maxLength": 100 },
+        "siteNameBn": { "type": "string", "maxLength": 100 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "officialWhatsapp": { "type": "string", "maxLength": 30 },
+        "supportEmail": { "type": "string", "maxLength": 160 },
+        "detailedUnlockCredits": { "type": "number" },
+        "completeUnlockCredits": { "type": "number" },
+        "pdfDownloadCredits": { "type": "number" },
+        "bkashNumber": { "type": "string", "maxLength": 30 },
+        "nagadNumber": { "type": "string", "maxLength": 30 },
+        "rocketNumber": { "type": "string", "maxLength": 30 },
+        "gatewayConfigured": { "type": "boolean" },
+        "seoTitle": { "type": "string", "maxLength": 120 },
+        "seoDescription": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteName", "siteNameBn", "tagline", "officialWhatsapp", "detailedUnlockCredits", "completeUnlockCredits", "pdfDownloadCredits", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private user account records isolated to owner and admins."
+    },
+    "/user_roles/{userId}": {
+      "schema": { "$ref": "#/entities/UserRole" },
+      "description": "Staff RBAC assignments controlled exclusively by Super Admin."
+    },
+    "/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/BiodataProfile" },
+      "description": "Publicly searchable approved biodata profiles without sensitive contact PII."
+    },
+    "/profiles/{profileId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/BiodataPrivateDetails" },
+      "description": "Isolated sensitive contact PII accessible only to profile owner, admins, or users with a verified unlock receipt."
+    },
+    "/profile_favourites/{favId}": {
+      "schema": { "$ref": "#/entities/ProfileFavourite" },
+      "description": "Saved favourite biodatas per user."
+    },
+    "/profile_unlocks/{unlockId}": {
+      "schema": { "$ref": "#/entities/ProfileUnlock" },
+      "description": "Atomic unlock receipts linking userId and profileId."
+    },
+    "/wallets/{userId}": {
+      "schema": { "$ref": "#/entities/Wallet" },
+      "description": "User credit wallet balances."
+    },
+    "/wallet_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Immutable transaction ledger for wallet changes."
+    },
+    "/recharge_packages/{packageId}": {
+      "schema": { "$ref": "#/entities/RechargePackage" },
+      "description": "Admin-managed wallet recharge packages."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Manual and gateway payment submissions."
+    },
+    "/payment_tx_refs/{txRefId}": {
+      "schema": { "$ref": "#/entities/PaymentTxRef" },
+      "description": "Idempotency uniqueness guard for payment transaction IDs."
+    },
+    "/subscription_plans/{planId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPlan" },
+      "description": "Admin-managed subscription tiers."
+    },
+    "/subscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/UserSubscription" },
+      "description": "User subscription memberships separate from wallets."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "User notification center entries."
+    },
+    "/support_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Customer support tickets and Alim guidance inquiries."
+    },
+    "/profile_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ProfileReport" },
+      "description": "User-submitted moderation reports."
+    },
+    "/admin_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable admin audit log."
+    },
+    "/website_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/WebsiteSettings" },
+      "description": "Global platform configuration and unlock pricing."
+    }
+  }
+}

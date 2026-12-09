@@ -1,0 +1,3 @@
+import {adminAuth,adminDb} from '../_lib/firebase-admin.js';
+const send=(res,s,b)=>res.status(s).json(b);
+export default async function handler(req,res){if(req.method!=='GET')return send(res,405,{error:'METHOD_NOT_ALLOWED'});try{const h=req.headers.authorization||'';const token=h.startsWith('Bearer ')?h.slice(7):'';if(!token)return send(res,401,{error:'UNAUTHENTICATED'});const d=await adminAuth.verifyIdToken(token,true);const s=await adminDb.collection('users').doc(d.uid).get();return send(res,200,{isActive:!s.exists||s.get('isActive')===true,uid:d.uid});}catch{return send(res,401,{error:'INVALID_TOKEN'});}}

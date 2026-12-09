@@ -1,0 +1,6 @@
+{
+  "name": "Reza Sunnah Nikah",
+  "description": "রেজা সুন্নাহ নিকাহ — সুন্নাহর আলোকে জীবনসঙ্গী খুঁজুন। একটি নিরাপদ, মর্যাদাপূর্ণ ও ইসলামিক মূল্যবোধভিত্তিক বিবাহ ও বায়োডাটা ব্যবস্থাপনা প্ল্যাটফর্ম।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

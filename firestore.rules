@@ -1,0 +1,938 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Startup connectivity check
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // =========================================================================
+    // Global Hardened Helpers
+    // =========================================================================
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive == true
+        );
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'akkasreza01@gmail.com';
+    }
+
+    function hasRole(allowedRoles) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/user_roles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/user_roles/$(request.auth.uid)).data.role in allowedRoles;
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() || hasRole(['super_admin']);
+    }
+
+    function hasStaffPermission(permission, fallbackRoles) {
+      return isSuperAdmin() || (
+        hasRole(fallbackRoles)
+        && (
+          !exists(/databases/$(database)/documents/staff_permissions/$(request.auth.uid))
+          || (
+            get(/databases/$(database)/documents/staff_permissions/$(request.auth.uid)).data.permissions is list
+            && get(/databases/$(database)/documents/staff_permissions/$(request.auth.uid)).data.permissions.hasAny(['*', 'admin_core', permission])
+          )
+        )
+      );
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || hasStaffPermission('admin_core', ['admin']);
+    }
+
+    function isModerator() {
+      return isAdmin() || hasStaffPermission('profiles', ['admin', 'moderator']);
+    }
+
+    function isFinanceManager() {
+      return isAdmin() || hasStaffPermission('finance', ['admin', 'finance_manager']);
+    }
+
+    function isSupportStaff() {
+      return isAdmin() || hasStaffPermission('appeals', ['admin', 'support_staff']);
+    }
+
+    function isAnyStaff() {
+      return isAdmin()
+        || hasStaffPermission('audit', ['admin', 'moderator', 'finance_manager', 'support_staff'])
+        || hasStaffPermission('profiles', ['moderator'])
+        || hasStaffPermission('finance', ['finance_manager'])
+        || hasStaffPermission('appeals', ['support_staff']);
+    }
+
+    function isBoundedStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function requiredUnlockCost(level) {
+      return exists(/databases/$(database)/documents/website_settings/global)
+        ? (
+            level == 'complete'
+              ? get(/databases/$(database)/documents/website_settings/global).data.completeUnlockCredits
+              : (level == 'pdf'
+                  ? get(/databases/$(database)/documents/website_settings/global).data.pdfDownloadCredits
+                  : get(/databases/$(database)/documents/website_settings/global).data.detailedUnlockCredits)
+          )
+        : (level == 'complete' ? 15 : 10);
+    }
+
+    function requiredPlanUnlockLimit(code) {
+      return exists(/databases/$(database)/documents/subscription_plans/$(code))
+        ? get(/databases/$(database)/documents/subscription_plans/$(code)).data.unlockLimit
+        : (code == 'VIP' ? 80 : (code == 'PREMIUM' ? 35 : (code == 'GOLD' ? 15 : (code == 'SILVER' ? 5 : 0))));
+    }
+
+    function requiredPlanPriceBdt(code) {
+      return exists(/databases/$(database)/documents/subscription_plans/$(code))
+        ? get(/databases/$(database)/documents/subscription_plans/$(code)).data.priceBdt
+        : (code == 'VIP' ? 2500 : (code == 'PREMIUM' ? 1200 : (code == 'GOLD' ? 600 : (code == 'SILVER' ? 300 : 0))));
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+
+    function isValidUserAccount(data, uid) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'mobile', 'gender', 'accountType', 'privacyHideProfile', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fullName', 'email', 'mobile', 'gender', 'accountType', 'privacyHideProfile', 'isActive', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isBoundedStr(data.fullName, 2, 120)
+        && isBoundedStr(data.email, 5, 160)
+        && isBoundedStr(data.mobile, 0, 25)
+        && data.gender in ['male', 'female']
+        && data.accountType in ['self', 'guardian']
+        && data.privacyHideProfile is bool
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserRole(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'assignedBy', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'assignedBy', 'updatedAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isBoundedStr(data.email, 5, 160)
+        && data.role in ['super_admin', 'admin', 'moderator', 'finance_manager', 'support_staff']
+        && isBoundedStr(data.assignedBy, 2, 128)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBiodataProfile(data) {
+      return data.keys().hasAll([
+          'userId', 'profileCode', 'displayName', 'gender', 'dateOfBirth', 'age', 'height',
+          'maritalStatus', 'category', 'division', 'district', 'upazila', 'permanentDistrict',
+          'profession', 'shortIntro', 'education', 'religiousInfo', 'familyInfo', 'preferences',
+          'expectations', 'photoUrl', 'showPhotoPublicly', 'photoConsentAccepted',
+          'allowWhatsappContact', 'status', 'rejectionReason', 'isVerified', 'viewsCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'profileCode', 'displayName', 'gender', 'dateOfBirth', 'age', 'height',
+          'maritalStatus', 'category', 'division', 'district', 'upazila', 'permanentDistrict',
+          'profession', 'shortIntro', 'education', 'religiousInfo', 'familyInfo', 'preferences',
+          'expectations', 'photoUrl', 'showPhotoPublicly', 'photoConsentAccepted',
+          'allowWhatsappContact', 'status', 'rejectionReason', 'isVerified', 'viewsCount',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && isBoundedStr(data.profileCode, 6, 24)
+        && data.profileCode.matches('^RSN-[0-9]{4,8}$')
+        && isBoundedStr(data.displayName, 2, 100)
+        && data.gender in ['male', 'female']
+        && isBoundedStr(data.dateOfBirth, 8, 20)
+        && data.age is number && data.age >= 18 && data.age <= 90
+        && isBoundedStr(data.height, 2, 30)
+        && data.maritalStatus in ['unmarried', 'divorced_female', 'divorced_male', 'widow', 'widower', 'second_marriage', 'polygamy_interested']
+        && data.category in ['groom', 'bride', 'special']
+        && isBoundedStr(data.division, 2, 60)
+        && isBoundedStr(data.district, 2, 60)
+        && isBoundedStr(data.upazila, 0, 80)
+        && isBoundedStr(data.permanentDistrict, 2, 60)
+        && isBoundedStr(data.profession, 2, 100)
+        && isBoundedStr(data.shortIntro, 10, 500)
+        && data.education is map
+        && data.religiousInfo is map
+        && data.familyInfo is map
+        && data.preferences is map
+        && data.expectations is map
+        && isBoundedStr(data.photoUrl, 0, 1000)
+        && data.showPhotoPublicly is bool
+        && data.photoConsentAccepted is bool
+        && data.allowWhatsappContact is bool
+        && data.status in ['pending', 'approved', 'rejected', 'hidden']
+        && isBoundedStr(data.rejectionReason, 0, 400)
+        && data.isVerified is bool
+        && data.viewsCount is number && data.viewsCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateDetails(data) {
+      return data.keys().hasAll([
+          'userId', 'fullLegalName', 'guardianName', 'guardianRelation', 'guardianPhone',
+          'whatsappNumber', 'allowDirectWhatsapp', 'currentFullAddress', 'permanentFullAddress',
+          'nidLastFour', 'additionalNotes', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'fullLegalName', 'guardianName', 'guardianRelation', 'guardianPhone',
+          'whatsappNumber', 'allowDirectWhatsapp', 'currentFullAddress', 'permanentFullAddress',
+          'nidLastFour', 'additionalNotes', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && isBoundedStr(data.fullLegalName, 2, 120)
+        && isBoundedStr(data.guardianName, 2, 120)
+        && isBoundedStr(data.guardianRelation, 2, 60)
+        && isBoundedStr(data.guardianPhone, 6, 25)
+        && isBoundedStr(data.whatsappNumber, 0, 25)
+        && data.allowDirectWhatsapp is bool
+        && isBoundedStr(data.currentFullAddress, 4, 300)
+        && isBoundedStr(data.permanentFullAddress, 4, 300)
+        && isBoundedStr(data.nidLastFour, 0, 10)
+        && isBoundedStr(data.additionalNotes, 0, 600)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFavourite(data) {
+      return data.keys().hasAll(['userId', 'profileId', 'profileCode', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'profileId', 'profileCode', 'createdAt'])
+        && isValidId(data.userId)
+        && isValidId(data.profileId)
+        && isBoundedStr(data.profileCode, 6, 24)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidProfileUnlock(data) {
+      return data.keys().hasAll(['userId', 'profileId', 'profileCode', 'unlockLevel', 'creditsSpent', 'usedSubscription', 'transactionId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'profileId', 'profileCode', 'unlockLevel', 'creditsSpent', 'usedSubscription', 'transactionId', 'createdAt'])
+        && isValidId(data.userId)
+        && isValidId(data.profileId)
+        && isBoundedStr(data.profileCode, 6, 24)
+        && data.unlockLevel in ['detailed', 'complete', 'pdf']
+        && data.creditsSpent is number && data.creditsSpent >= 0 && data.creditsSpent <= 10000
+        && data.usedSubscription is bool
+        && isBoundedStr(data.transactionId, 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidWallet(data, uid) {
+      return data.keys().hasAll(['userId', 'balance', 'totalRecharged', 'totalSpent', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'balance', 'totalRecharged', 'totalSpent', 'updatedAt'])
+        && data.userId == uid
+        && isValidId(data.userId)
+        && data.balance is number && data.balance >= 0 && data.balance <= 10000000
+        && data.totalRecharged is number && data.totalRecharged >= 0
+        && data.totalSpent is number && data.totalSpent >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWalletTransaction(data) {
+      return data.keys().hasAll(['userId', 'type', 'amount', 'balanceBefore', 'balanceAfter', 'referenceId', 'description', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'type', 'amount', 'balanceBefore', 'balanceAfter', 'referenceId', 'description', 'createdAt'])
+        && isValidId(data.userId)
+        && data.type in ['recharge', 'unlock_debit', 'pdf_debit', 'subscription_debit', 'admin_credit', 'admin_debit']
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000
+        && data.balanceBefore is number && data.balanceBefore >= 0
+        && data.balanceAfter is number && data.balanceAfter >= 0
+        && isBoundedStr(data.referenceId, 1, 128)
+        && isBoundedStr(data.description, 2, 300)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRechargePackage(data) {
+      return data.keys().hasAll(['name', 'nameBn', 'priceBdt', 'credits', 'bonusCredits', 'isActive', 'sortOrder'])
+        && data.keys().hasOnly(['name', 'nameBn', 'priceBdt', 'credits', 'bonusCredits', 'isActive', 'sortOrder'])
+        && isBoundedStr(data.name, 2, 60)
+        && isBoundedStr(data.nameBn, 2, 80)
+        && data.priceBdt is number && data.priceBdt > 0 && data.priceBdt <= 500000
+        && data.credits is number && data.credits > 0 && data.credits <= 500000
+        && data.bonusCredits is number && data.bonusCredits >= 0 && data.bonusCredits <= 100000
+        && data.isActive is bool
+        && data.sortOrder is number;
+    }
+
+    function isValidPaymentRecord(data) {
+      return data.keys().hasAll([
+          'userId', 'userEmail', 'purpose', 'packageId', 'packageName', 'amountBdt',
+          'creditsAmount', 'method', 'senderNumber', 'transactionId', 'status',
+          'reviewedBy', 'reviewNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'userEmail', 'purpose', 'packageId', 'packageName', 'amountBdt',
+          'creditsAmount', 'method', 'senderNumber', 'transactionId', 'status',
+          'reviewedBy', 'reviewNote', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && isBoundedStr(data.userEmail, 5, 160)
+        && data.purpose in ['wallet_recharge', 'subscription']
+        && isBoundedStr(data.packageId, 1, 128)
+        && isBoundedStr(data.packageName, 2, 80)
+        && data.amountBdt is number && data.amountBdt > 0 && data.amountBdt <= 500000
+        && data.creditsAmount is number && data.creditsAmount >= 0 && data.creditsAmount <= 500000
+        && data.method in ['bkash', 'nagad', 'rocket', 'gateway']
+        && isBoundedStr(data.senderNumber, 6, 30)
+        && isBoundedStr(data.transactionId, 4, 64)
+        && data.transactionId.matches('^[A-Z0-9_\\-]+$')
+        && data.status in ['pending', 'approved', 'rejected']
+        && isBoundedStr(data.reviewedBy, 0, 128)
+        && isBoundedStr(data.reviewNote, 0, 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentTxRef(data) {
+      return data.keys().hasAll(['paymentId', 'userId', 'createdAt'])
+        && data.keys().hasOnly(['paymentId', 'userId', 'createdAt'])
+        && isValidId(data.paymentId)
+        && isValidId(data.userId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSubscriptionPlan(data) {
+      return data.keys().hasAll(['code', 'nameBn', 'priceBdt', 'durationDays', 'unlockLimit', 'features', 'isActive', 'sortOrder'])
+        && data.keys().hasOnly(['code', 'nameBn', 'priceBdt', 'durationDays', 'unlockLimit', 'features', 'isActive', 'sortOrder'])
+        && data.code in ['FREE', 'SILVER', 'GOLD', 'PREMIUM', 'VIP']
+        && isBoundedStr(data.nameBn, 2, 80)
+        && data.priceBdt is number && data.priceBdt >= 0 && data.priceBdt <= 500000
+        && data.durationDays is number && data.durationDays >= 0 && data.durationDays <= 3650
+        && data.unlockLimit is number && data.unlockLimit >= 0 && data.unlockLimit <= 10000
+        && data.features is list && data.features.size() <= 15 && (data.features.size() == 0 || data.features[0] is string)
+        && data.isActive is bool
+        && data.sortOrder is number;
+    }
+
+    function isValidUserSubscription(data) {
+      return data.keys().hasAll(['userId', 'planCode', 'planName', 'status', 'unlocksTotal', 'unlocksUsed', 'startsAt', 'expiresAt', 'paymentId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'planCode', 'planName', 'status', 'unlocksTotal', 'unlocksUsed', 'startsAt', 'expiresAt', 'paymentId', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.planCode in ['FREE', 'SILVER', 'GOLD', 'PREMIUM', 'VIP']
+        && isBoundedStr(data.planName, 2, 80)
+        && data.status in ['active', 'expired', 'cancelled']
+        && data.unlocksTotal is number && data.unlocksTotal >= 0
+        && data.unlocksUsed is number && data.unlocksUsed >= 0 && data.unlocksUsed <= data.unlocksTotal
+        && data.startsAt is timestamp
+        && data.expiresAt is timestamp
+        && isBoundedStr(data.paymentId, 0, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['userId', 'type', 'title', 'message', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'type', 'title', 'message', 'isRead', 'createdAt'])
+        && isValidId(data.userId)
+        && isBoundedStr(data.type, 2, 60)
+        && isBoundedStr(data.title, 2, 140)
+        && isBoundedStr(data.message, 2, 500)
+        && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll(['userId', 'userName', 'userEmail', 'category', 'subject', 'message', 'status', 'adminReply', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'userName', 'userEmail', 'category', 'subject', 'message', 'status', 'adminReply', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && isBoundedStr(data.userName, 2, 120)
+        && isBoundedStr(data.userEmail, 5, 160)
+        && data.category in ['payment', 'profile', 'account', 'alim_guidance', 'complaint', 'general']
+        && isBoundedStr(data.subject, 3, 160)
+        && isBoundedStr(data.message, 5, 2000)
+        && data.status in ['open', 'in_progress', 'resolved', 'closed']
+        && isBoundedStr(data.adminReply, 0, 2000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProfileReport(data) {
+      return data.keys().hasAll(['reporterUserId', 'profileId', 'profileCode', 'reason', 'details', 'status', 'createdAt'])
+        && data.keys().hasOnly(['reporterUserId', 'profileId', 'profileCode', 'reason', 'details', 'status', 'createdAt'])
+        && isValidId(data.reporterUserId)
+        && isValidId(data.profileId)
+        && isBoundedStr(data.profileCode, 6, 24)
+        && isBoundedStr(data.reason, 3, 120)
+        && isBoundedStr(data.details, 5, 1000)
+        && data.status in ['open', 'reviewed', 'dismissed']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'actorRole', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorEmail', 'actorRole', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt'])
+        && isValidId(data.actorUid)
+        && isBoundedStr(data.actorEmail, 5, 160)
+        && isBoundedStr(data.actorRole, 2, 40)
+        && isBoundedStr(data.action, 2, 100)
+        && isBoundedStr(data.targetCollection, 2, 80)
+        && isBoundedStr(data.targetId, 1, 128)
+        && isBoundedStr(data.summary, 2, 500)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidWebsiteSettings(data) {
+      return data.keys().hasAll([
+          'siteName', 'siteNameBn', 'tagline', 'officialWhatsapp', 'supportEmail',
+          'detailedUnlockCredits', 'completeUnlockCredits', 'pdfDownloadCredits',
+          'bkashNumber', 'nagadNumber', 'rocketNumber', 'gatewayConfigured',
+          'seoTitle', 'seoDescription', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'siteName', 'siteNameBn', 'tagline', 'officialWhatsapp', 'supportEmail',
+          'detailedUnlockCredits', 'completeUnlockCredits', 'pdfDownloadCredits',
+          'bkashNumber', 'nagadNumber', 'rocketNumber', 'gatewayConfigured',
+          'seoTitle', 'seoDescription', 'updatedAt'
+        ])
+        && isBoundedStr(data.siteName, 2, 100)
+        && isBoundedStr(data.siteNameBn, 2, 100)
+        && isBoundedStr(data.tagline, 2, 200)
+        && isBoundedStr(data.officialWhatsapp, 6, 30)
+        && isBoundedStr(data.supportEmail, 5, 160)
+        && data.detailedUnlockCredits is number && data.detailedUnlockCredits >= 0 && data.detailedUnlockCredits <= 1000
+        && data.completeUnlockCredits is number && data.completeUnlockCredits >= 0 && data.completeUnlockCredits <= 1000
+        && data.pdfDownloadCredits is number && data.pdfDownloadCredits >= 0 && data.pdfDownloadCredits <= 1000
+        && isBoundedStr(data.bkashNumber, 0, 30)
+        && isBoundedStr(data.nagadNumber, 0, 30)
+        && isBoundedStr(data.rocketNumber, 0, 30)
+        && data.gatewayConfigured is bool
+        && isBoundedStr(data.seoTitle, 2, 120)
+        && isBoundedStr(data.seoDescription, 2, 300)
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    // 1. Private User Accounts (PII isolated to owner & admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid);
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().isActive == true;
+      allow update: if isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'mobile', 'gender', 'accountType', 'privacyHideProfile', 'updatedAt']))
+          || isAdmin()
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+    }
+
+    // 2. Staff RBAC Roles (Super Admin writes only)
+    match /user_roles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid);
+      allow create: if isValidId(userId)
+        && isSuperAdmin()
+        && isValidUserRole(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidUserRole(incoming(), userId)
+        && isSuperAdmin()
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    // 3. Matrimonial Biodata Profiles (Public non-PII cards & details)
+    match /profiles/{profileId} {
+      allow get: if isValidId(profileId) && (
+        existing().status == 'approved'
+        || (isVerifiedUser() && existing().userId == request.auth.uid)
+        || isModerator()
+      );
+      allow list: if existing().status == 'approved'
+        || (isVerifiedUser() && existing().userId == request.auth.uid)
+        || isModerator();
+      allow create: if isValidId(profileId)
+        && isVerifiedUser()
+        && isValidBiodataProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().userId == request.auth.uid && incoming().status == 'pending' && incoming().isVerified == false && incoming().viewsCount == 0 && incoming().rejectionReason == '')
+          || isAdmin()
+        );
+      allow update: if isValidId(profileId)
+        && isValidBiodataProfile(incoming())
+        && incoming().userId == existing().userId
+        && incoming().profileCode == existing().profileCode
+        && incoming().createdAt == existing().createdAt
+        && (
+          // Action 1: Owner edits biodata (resets to pending or hides; cannot self-approve or self-verify)
+          (
+            isOwner(existing().userId)
+            && incoming().updatedAt == request.time
+            && incoming().status in ['pending', 'hidden']
+            && incoming().isVerified == existing().isVerified
+            && incoming().viewsCount == existing().viewsCount
+            && incoming().rejectionReason == existing().rejectionReason
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'gender', 'dateOfBirth', 'age', 'height', 'maritalStatus',
+              'category', 'division', 'district', 'upazila', 'permanentDistrict', 'profession',
+              'shortIntro', 'education', 'religiousInfo', 'familyInfo', 'preferences',
+              'expectations', 'photoUrl', 'showPhotoPublicly', 'photoConsentAccepted',
+              'allowWhatsappContact', 'status', 'updatedAt'
+            ])
+          )
+          // Action 2: Authenticated user increments profile view count by +1
+          || (
+            isVerifiedUser()
+            && existing().status == 'approved'
+            && incoming().viewsCount == existing().viewsCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount'])
+          )
+          // Action 3: Moderator or Admin approves, rejects, verifies, hides, or edits
+          || (
+            isModerator()
+            && incoming().updatedAt == request.time
+          )
+        );
+      allow delete: if isValidId(profileId) && (isOwner(existing().userId) || isAdmin());
+
+      // 3b. Isolated Private Contact & Verification Details (Split Collection PII)
+      match /private/{docId} {
+        allow get: if isValidId(profileId) && docId == 'details' && (
+          (isVerifiedUser() && existing().userId == request.auth.uid)
+          || isModerator()
+          || (isVerifiedUser() && exists(/databases/$(database)/documents/profile_unlocks/$(request.auth.uid + '_' + profileId)))
+        );
+        allow list: if false;
+        allow create: if isValidId(profileId)
+          && docId == 'details'
+          && isVerifiedUser()
+          && isValidPrivateDetails(incoming())
+          && incoming().updatedAt == request.time
+          && (
+            (incoming().userId == request.auth.uid && existsAfter(/databases/$(database)/documents/profiles/$(profileId)))
+            || isAdmin()
+          );
+        allow update: if isValidId(profileId)
+          && docId == 'details'
+          && isValidPrivateDetails(incoming())
+          && incoming().userId == existing().userId
+          && incoming().updatedAt == request.time
+          && (
+            (
+              isOwner(existing().userId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'fullLegalName', 'guardianName', 'guardianRelation', 'guardianPhone',
+                'whatsappNumber', 'allowDirectWhatsapp', 'currentFullAddress',
+                'permanentFullAddress', 'nidLastFour', 'additionalNotes', 'updatedAt'
+              ])
+            )
+            || isAdmin()
+          );
+        allow delete: if isValidId(profileId) && docId == 'details' && (isOwner(existing().userId) || isAdmin());
+      }
+    }
+
+    // Admin-selected featured placements are public read-only; mutations use the protected Vercel API.
+    match /featured_profiles/{featuredId} {
+      allow get, list: if isValidId(featuredId) && existing().isActive == true && existing().status == 'active';
+      allow create, update, delete: if false;
+    }
+
+    // 4. Profile Favourites
+    match /profile_favourites/{favId} {
+      allow get: if isValidId(favId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && existing().userId == request.auth.uid;
+      allow create: if isValidId(favId)
+        && isVerifiedUser()
+        && isValidFavourite(incoming())
+        && incoming().userId == request.auth.uid
+        && favId == request.auth.uid + '_' + incoming().profileId
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/profiles/$(incoming().profileId));
+      allow update: if false;
+      allow delete: if isValidId(favId) && isVerifiedUser() && existing().userId == request.auth.uid;
+    }
+
+    // 5. Profile Unlocks (Atomic unlock receipt with strict cost & subscription quota enforcement)
+    match /profile_unlocks/{unlockId} {
+      allow get: if isValidId(unlockId) && (
+        (isVerifiedUser() && existing().userId == request.auth.uid)
+        || isFinanceManager()
+      );
+      allow list: if isFinanceManager() || (isVerifiedUser() && existing().userId == request.auth.uid);
+      allow create: if isValidId(unlockId)
+        && isVerifiedUser()
+        && isValidProfileUnlock(incoming())
+        && incoming().userId == request.auth.uid
+        && unlockId == request.auth.uid + '_' + incoming().profileId
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/profiles/$(incoming().profileId))
+        && (
+          // Action 1: Paid via atomic wallet deduction matching platform pricing
+          (
+            incoming().usedSubscription == false
+            && incoming().creditsSpent >= requiredUnlockCost(incoming().unlockLevel)
+            && isValidId(incoming().transactionId)
+            && existsAfter(/databases/$(database)/documents/wallet_transactions/$(incoming().transactionId))
+            && getAfter(/databases/$(database)/documents/wallet_transactions/$(incoming().transactionId)).data.userId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/wallet_transactions/$(incoming().transactionId)).data.amount == incoming().creditsSpent
+          )
+          // Action 2: Redeemed via active subscription quota atomically incremented
+          || (
+            incoming().usedSubscription == true
+            && incoming().creditsSpent == 0
+            && isValidId(incoming().transactionId)
+            && exists(/databases/$(database)/documents/subscriptions/$(incoming().transactionId))
+            && get(/databases/$(database)/documents/subscriptions/$(incoming().transactionId)).data.userId == request.auth.uid
+            && get(/databases/$(database)/documents/subscriptions/$(incoming().transactionId)).data.status == 'active'
+            && getAfter(/databases/$(database)/documents/subscriptions/$(incoming().transactionId)).data.unlocksUsed == get(/databases/$(database)/documents/subscriptions/$(incoming().transactionId)).data.unlocksUsed + 1
+          )
+        );
+      allow update: if isValidId(unlockId)
+        && isValidProfileUnlock(incoming())
+        && incoming().userId == existing().userId
+        && incoming().profileId == existing().profileId
+        && incoming().profileCode == existing().profileCode
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            isOwner(existing().userId)
+            && incoming().creditsSpent > existing().creditsSpent
+            && isValidId(incoming().transactionId)
+            && existsAfter(/databases/$(database)/documents/wallet_transactions/$(incoming().transactionId))
+            && getAfter(/databases/$(database)/documents/wallet_transactions/$(incoming().transactionId)).data.amount == (incoming().creditsSpent - existing().creditsSpent)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['unlockLevel', 'creditsSpent', 'transactionId'])
+          )
+          || isAdmin()
+        );
+      allow delete: if isSuperAdmin();
+    }
+
+    // 6. User Wallets (Zero self-crediting; debit requires exact balance arithmetic)
+    match /wallets/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isFinanceManager());
+      allow list: if isFinanceManager() || (isVerifiedUser() && existing().userId == request.auth.uid);
+      allow create: if isValidId(userId)
+        && isValidWallet(incoming(), userId)
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().balance == 0 && incoming().totalRecharged == 0 && incoming().totalSpent == 0)
+        );
+      allow update: if isValidId(userId)
+        && isValidWallet(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(userId)
+            && incoming().balance < existing().balance
+            && incoming().balance >= 0
+            && incoming().totalRecharged == existing().totalRecharged
+            && incoming().totalSpent == existing().totalSpent + (existing().balance - incoming().balance)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalSpent', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 7. Immutable Wallet Transaction Ledger
+    match /wallet_transactions/{txId} {
+      allow get: if isValidId(txId) && (
+        (isVerifiedUser() && existing().userId == request.auth.uid)
+        || isFinanceManager()
+      );
+      allow list: if isFinanceManager() || (isVerifiedUser() && existing().userId == request.auth.uid);
+      allow create: if isValidId(txId)
+        && isVerifiedUser()
+        && isValidWalletTransaction(incoming())
+        && incoming().createdAt == request.time
+        && (
+          (
+            incoming().userId == request.auth.uid
+            && incoming().type in ['unlock_debit', 'pdf_debit', 'subscription_debit']
+            && incoming().balanceAfter == incoming().balanceBefore - incoming().amount
+            && getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.balance == incoming().balanceAfter
+          )
+        );
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 8. Recharge Packages
+    match /recharge_packages/{packageId} {
+      allow get: if isValidId(packageId);
+      allow list: if existing().isActive == true || isFinanceManager();
+      allow create: if isValidId(packageId) && isFinanceManager() && isValidRechargePackage(incoming());
+      allow update: if isValidId(packageId) && isValidRechargePackage(incoming()) && isFinanceManager();
+      allow delete: if isValidId(packageId) && isAdmin();
+    }
+
+    // 9. Payments (Users submit pending only; Finance Manager verifies & approves/rejects)
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (
+        (isVerifiedUser() && existing().userId == request.auth.uid)
+        || isFinanceManager()
+      );
+      allow list: if isFinanceManager() || (isVerifiedUser() && existing().userId == request.auth.uid);
+      allow create: if isValidId(paymentId)
+        && isVerifiedUser()
+        && isValidPaymentRecord(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().reviewedBy == ''
+        && incoming().reviewNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/payment_tx_refs/$(incoming().transactionId));
+      allow update: if false; // Payment approval/rejection is performed by the authenticated Vercel Finance API using Firebase Admin SDK.
+      allow delete: if false;
+    }
+
+    // 10. Payment Transaction ID Uniqueness Lock (Idempotency)
+    match /payment_tx_refs/{txRefId} {
+      allow get: if isValidId(txRefId) && isVerifiedUser();
+      allow list: if isFinanceManager();
+      allow create: if isValidId(txRefId)
+        && isVerifiedUser()
+        && isValidPaymentTxRef(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && !exists(/databases/$(database)/documents/payment_tx_refs/$(txRefId));
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 11. Subscription Plans
+    match /subscription_plans/{planId} {
+      allow get: if isValidId(planId);
+      allow list: if existing().isActive == true || isAdmin();
+      allow create: if isValidId(planId) && isAdmin() && isValidSubscriptionPlan(incoming());
+      allow update: if isValidId(planId) && isValidSubscriptionPlan(incoming()) && isAdmin();
+      allow delete: if isValidId(planId) && isAdmin();
+    }
+
+    // 12. User Subscriptions (Separate from Wallet; price & unlockLimit enforced against plan)
+    match /subscriptions/{subId} {
+      allow get: if isValidId(subId) && (
+        (isVerifiedUser() && existing().userId == request.auth.uid)
+        || isFinanceManager()
+      );
+      allow list: if isFinanceManager() || (isVerifiedUser() && existing().userId == request.auth.uid);
+      allow create: if isValidId(subId)
+        && isVerifiedUser()
+        && isValidUserSubscription(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isFinanceManager()
+          || (
+            incoming().userId == request.auth.uid
+            && incoming().unlocksUsed == 0
+            && incoming().unlocksTotal == requiredPlanUnlockLimit(incoming().planCode)
+            && (
+              incoming().planCode == 'FREE'
+              || (
+                isValidId(incoming().paymentId)
+                && existsAfter(/databases/$(database)/documents/wallet_transactions/$(incoming().paymentId))
+                && getAfter(/databases/$(database)/documents/wallet_transactions/$(incoming().paymentId)).data.type == 'subscription_debit'
+                && getAfter(/databases/$(database)/documents/wallet_transactions/$(incoming().paymentId)).data.userId == request.auth.uid
+                && getAfter(/databases/$(database)/documents/wallet_transactions/$(incoming().paymentId)).data.amount >= requiredPlanPriceBdt(incoming().planCode)
+              )
+            )
+          )
+        );
+      allow update: if isValidId(subId)
+        && isValidUserSubscription(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(existing().userId)
+            && existing().status == 'active'
+            && incoming().unlocksUsed == existing().unlocksUsed + 1
+            && incoming().unlocksUsed <= existing().unlocksTotal
+            && incoming().diff(existing()).affectedKeys().hasOnly(['unlocksUsed', 'updatedAt'])
+          )
+          || (
+            isOwner(existing().userId)
+            && existing().status == 'active'
+            && incoming().status == 'expired'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          || isFinanceManager()
+        );
+      allow delete: if isSuperAdmin();
+    }
+
+    // 13. Notifications
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && (
+        (isVerifiedUser() && existing().userId == request.auth.uid)
+        || isAnyStaff()
+      );
+      allow list: if isAnyStaff() || (isVerifiedUser() && existing().userId == request.auth.uid);
+      allow create: if isValidId(notifId)
+        && isVerifiedUser()
+        && isValidNotification(incoming())
+        && incoming().createdAt == request.time
+        && (incoming().userId == request.auth.uid || isAnyStaff());
+      allow update: if isValidId(notifId)
+        && isValidNotification(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isOwner(existing().userId) && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']))
+          || isAdmin()
+        );
+      allow delete: if isValidId(notifId) && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // 14. Support Tickets & Alim Consultation Requests
+    match /support_tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (
+        (isVerifiedUser() && existing().userId == request.auth.uid)
+        || isSupportStaff()
+      );
+      allow list: if isSupportStaff() || (isVerifiedUser() && existing().userId == request.auth.uid);
+      allow create: if isValidId(ticketId)
+        && isVerifiedUser()
+        && isValidSupportTicket(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().adminReply == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isSupportStaff()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'updatedAt'])
+          )
+          || (
+            isOwner(existing().userId)
+            && existing().status != 'closed'
+            && incoming().status == 'closed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // 15. Profile Abuse & Compliance Reports
+    match /profile_reports/{reportId} {
+      allow get: if isValidId(reportId) && (
+        (isVerifiedUser() && existing().reporterUserId == request.auth.uid)
+        || isModerator()
+      );
+      allow list: if isModerator() || (isVerifiedUser() && existing().reporterUserId == request.auth.uid);
+      allow create: if isValidId(reportId)
+        && isVerifiedUser()
+        && isValidProfileReport(incoming())
+        && incoming().reporterUserId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/profiles/$(incoming().profileId));
+      allow update: if isValidId(reportId)
+        && isValidProfileReport(incoming())
+        && isModerator()
+        && incoming().reporterUserId == existing().reporterUserId
+        && incoming().profileId == existing().profileId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin();
+    }
+
+    // 16. Immutable Admin Audit Logs
+    match /admin_audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAnyStaff();
+      allow list: if isAnyStaff();
+      allow create: if isValidId(logId)
+        && isAnyStaff()
+        && isValidAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 17. Financial control records are server-managed. Client SDK is read-only for finance staff.
+    match /refunds/{paymentId} {
+      allow get, list: if isFinanceManager();
+      allow create, update, delete: if false;
+    }
+    match /finance_operations/{operationId} {
+      allow read, write: if false;
+    }
+
+    // 17b. Homepage Dynamic Sections (Public read published; server/admin managed)
+    match /homepage_sections/{sectionId} {
+      allow get, list: if resource.data.isPublished == true || isAnyStaff();
+      allow create, update, delete: if false;
+    }
+
+    // 17c. Immutable Account Suspension History (Admin read-only; server managed)
+    match /suspension_history/{entryId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 18. Website Settings & Unlock Pricing
+    match /website_settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if isAdmin();
+      allow create: if isValidId(settingId)
+        && isAdmin()
+        && isValidWebsiteSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId)
+        && isValidWebsiteSettings(incoming())
+        && isAdmin()
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}
