@@ -1,0 +1,3 @@
+import SiteShell from '@/components/SiteShell';import NotificationList from '@/components/NotificationList';import {createClient} from '@/lib/supabase/server';import {redirect} from 'next/navigation';
+export const dynamic='force-dynamic';
+export default async function Notifications(){const s=await createClient();const {data:{user}}=await s.auth.getUser();if(!user)redirect('/login');const {data}=await s.from('notifications').select('id,title,body,created_at,read_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(100);return <SiteShell><main className="container section"><h1>নোটিফিকেশন</h1><NotificationList items={data||[]}/></main></SiteShell>}

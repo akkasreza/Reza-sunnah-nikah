@@ -1,0 +1,2 @@
+'use client';import {createBrowserClient} from '@supabase/ssr';import {useState} from 'react';
+export default function LogoutButton(){const [busy,setBusy]=useState(false);async function logout(){setBusy(true);const s=createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);await s.auth.signOut();location.href='/'}return <button className="btn outline" disabled={busy} onClick={logout}>{busy?'অপেক্ষা করুন...':'লগআউট'}</button>}

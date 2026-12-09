@@ -1,0 +1,3 @@
+import './globals.css';import type {Metadata} from 'next';
+export const metadata:Metadata={metadataBase:new URL(process.env.NEXT_PUBLIC_SITE_URL||'http://localhost:3000'),title:{default:'Reza Sunnah Nikah | সুন্নাহর আলোকে জীবনসঙ্গী খুঁজুন',template:'%s | Reza Sunnah Nikah'},description:'দ্বীনি মূল্যবোধ, পারিবারিক সম্মান ও পারস্পরিক সম্মতির ভিত্তিতে বিবাহের উপযুক্ত জীবনসঙ্গী খুঁজুন।',openGraph:{type:'website',siteName:'Reza Sunnah Nikah',title:'Reza Sunnah Nikah',description:'সুন্নাহর আলোকে জীবনসঙ্গী খুঁজুন'},robots:{index:true,follow:true}};
+export default function RootLayout({children}:{children:React.ReactNode}){return <html lang="bn"><body>{children}</body></html>}
